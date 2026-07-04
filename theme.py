@@ -97,6 +97,24 @@ def icon(name, size=20, stroke=2, cls=""):
     )
 
 
+def logo(size=28, stroke=2):
+    """
+    The GlassBox mark: a wireframe cube (the 'box') with a single lit core
+    node visible inside it — a literal glass box you can see into. Custom
+    geometry, no generic shield, colour follows currentColor.
+    """
+    return (
+        f'<svg width="{size}" height="{size}" viewBox="0 0 32 32" fill="none" '
+        f'stroke="currentColor" stroke-width="{stroke}" stroke-linejoin="round" '
+        f'stroke-linecap="round">'
+        f'<path d="M16 3 L27 9 L27 23 L16 29 L5 23 L5 9 Z"/>'   # cube silhouette
+        f'<path d="M5 9 L16 15 L27 9"/>'                        # top face fold
+        f'<path d="M16 15 L16 18.4"/>'                          # stem to core
+        f'<circle cx="16" cy="21.6" r="2.5" fill="currentColor" stroke="none"/>'  # lit core
+        f'</svg>'
+    )
+
+
 def get_css(theme_name):
     """Builds the complete <style> block for the given theme."""
     p = get_palette(theme_name)
@@ -349,9 +367,9 @@ def get_css(theme_name):
     section[data-testid="stSidebar"] { background: var(--bg2); border-right: 1px solid var(--border); }
     section[data-testid="stSidebar"] .block-container { padding-top: 1.4rem; }
     .side-logo { display:flex; align-items:center; gap:11px; }
-    .side-logo .mark { width:38px; height:38px; border-radius:10px; display:flex; align-items:center;
-        justify-content:center; color:#fff; background: linear-gradient(150deg, var(--accent), var(--accentmut));
-        box-shadow: 0 6px 18px -8px var(--accent); }
+    .side-logo .mark { width:40px; height:40px; border-radius:11px; display:flex; align-items:center;
+        justify-content:center; color:var(--accent); background: var(--surface);
+        border:1px solid color-mix(in srgb, var(--accent) 32%, var(--border)); }
     .side-name { font-weight:650; font-size:16px; color:var(--text); line-height:1; letter-spacing:-0.01em; }
     .side-tag { font-size:10.5px; color:var(--faint); letter-spacing:.08em; margin-top:4px; text-transform:uppercase; }
     .side-stat { display:flex; align-items:center; justify-content:space-between; font-size:12.5px;
@@ -375,6 +393,36 @@ def get_css(theme_name):
 
     /* Dataframe polish */
     [data-testid="stDataFrame"] { border:1px solid var(--border); border-radius:12px; }
+
+    /* ── Primary (accent-filled) buttons ─────────────────────────────────── */
+    .stButton > button[kind="primary"] {
+        background: var(--accent); border: 1px solid var(--accent); color: #ffffff;
+        font-weight: 600; font-size: 14.5px; padding: 12px 22px; border-radius: 11px;
+    }
+    .stButton > button[kind="primary"]:hover {
+        background: var(--accentmut); border-color: var(--accentmut); color: #ffffff;
+        transform: translateY(-1px); box-shadow: 0 12px 30px -12px var(--accent);
+    }
+
+    /* ── Compact theme toggle (single switch) ────────────────────────────── */
+    [data-testid="stToggle"] { align-items: center; }
+    [data-testid="stToggle"] label { font-size: 13px; color: var(--muted); font-weight: 500; }
+
+    /* ── Launch / landing page ───────────────────────────────────────────── */
+    .land { max-width: 720px; margin: 4vh auto 0; text-align: center;
+        animation: riseIn .7s cubic-bezier(.2,.7,.2,1) both; }
+    .land-mark { width: 78px; height: 78px; border-radius: 20px; display: flex;
+        align-items: center; justify-content: center; margin: 0 auto 26px; color: var(--accent);
+        background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+        box-shadow: 0 26px 64px -30px var(--accent); }
+    .land-name { font-size: 12.5px; letter-spacing: .18em; text-transform: uppercase;
+        color: var(--muted); font-weight: 600; margin-bottom: 20px; }
+    .land-title { font-size: 3.35rem; font-weight: 600; letter-spacing: -0.035em;
+        line-height: 1.05; color: var(--text); margin: 0 0 22px; }
+    .land-title .serif { font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-style: italic; }
+    .land-title .accent { color: var(--accent); }
+    .land-sub { font-size: 1.06rem; color: var(--muted); line-height: 1.65; max-width: 56ch; margin: 0 auto 28px; }
+    .land-chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 4px; }
 
     /* Scrollbar */
     ::-webkit-scrollbar { width:9px; height:9px; }

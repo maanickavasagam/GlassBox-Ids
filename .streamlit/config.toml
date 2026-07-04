@@ -2,10 +2,10 @@
 # but these values set sensible defaults so the very first paint looks right.
 [theme]
 base = "dark"
-primaryColor = "#2dd4bf"
-backgroundColor = "#0a0e14"
-secondaryBackgroundColor = "#121822"
-textColor = "#e6edf3"
+primaryColor = "#7c6cf6"
+backgroundColor = "#0a0a0c"
+secondaryBackgroundColor = "#121216"
+textColor = "#fafafa"
 font = "sans serif"
 
 [server]

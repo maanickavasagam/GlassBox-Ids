@@ -24,7 +24,7 @@ import matplotlib
 matplotlib.use("Agg")  # headless-safe backend
 import matplotlib.pyplot as plt
 
-from theme import get_css, get_palette, icon, CLASS_COLORS
+from theme import get_css, get_palette, icon, logo, CLASS_COLORS
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 BASE_DIR   = os.path.dirname(os.path.abspath(__file__))
@@ -266,10 +266,94 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+# Persisted UI state: colour theme + whether we're past the launch screen
 if "theme" not in st.session_state:
     st.session_state.theme = "dark"
+if "entered" not in st.session_state:
+    st.session_state.entered = False
 
 st.markdown(get_css(st.session_state.theme), unsafe_allow_html=True)
+
+
+def theme_toggle(label_visibility="visible"):
+    """
+    Renders a single on/off switch that flips between dark and light.
+    One click does it — no separate buttons. The on_change callback updates
+    the theme and Streamlit reruns, re-injecting the matching stylesheet.
+    """
+    # Seed the widget's state from the current theme exactly once
+    if "theme_switch" not in st.session_state:
+        st.session_state.theme_switch = (st.session_state.theme == "light")
+
+    def _flip():
+        st.session_state.theme = "light" if st.session_state.theme_switch else "dark"
+
+    st.toggle("Light mode", key="theme_switch", on_change=_flip,
+              label_visibility=label_visibility)
+
+
+def render_landing():
+    """
+    Full-screen launch page: shows what GlassBox IDS is, then an Enter button
+    that drops the user into the dashboard. The sidebar is hidden here so the
+    intro reads as a standalone splash.
+    """
+    # Hide the sidebar + widen the canvas for the splash only
+    st.markdown(
+        """<style>
+           section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"] { display:none; }
+           .block-container { max-width: 860px; }
+        </style>""",
+        unsafe_allow_html=True,
+    )
+
+    # Small theme switch, top-right, so users can preview before entering
+    _, tog = st.columns([6, 1.3])
+    with tog:
+        theme_toggle(label_visibility="collapsed")
+
+    st.markdown(
+        f"""
+        <div class="land">
+          <div class="land-mark">{logo(42, 2)}</div>
+          <div class="land-name">GlassBox IDS</div>
+          <div class="land-title">See <span class="serif accent">why</span> the model<br>flags an intrusion.</div>
+          <div class="land-sub">
+            An explainable machine-learning intrusion detection system. It sorts network
+            connections into five traffic classes — Normal, DoS, Probe, R2L, U2R — and uses
+            SHAP to reveal exactly which features drove every decision. Accuracy, with the
+            reasoning shown.
+          </div>
+          <div class="land-chips">
+            <span class="pill"><span class="d" style="background:var(--accent)"></span>5-class detection</span>
+            <span class="pill">SHAP explanations</span>
+            <span class="pill">Random Forest · XGBoost</span>
+            <span class="pill">NSL-KDD benchmark</span>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Centered Enter button
+    _, mid, _ = st.columns([1, 1.1, 1])
+    with mid:
+        st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+        if st.button("Enter dashboard  →", type="primary", use_container_width=True):
+            st.session_state.entered = True
+            st.rerun()
+
+    st.markdown(
+        "<div class='foot' style='margin-top:26px'>Machine Learning coursework · "
+        "Explainable AI · NSL-KDD</div>",
+        unsafe_allow_html=True,
+    )
+
+
+# Show the launch screen until the user chooses to enter
+if not st.session_state.entered:
+    render_landing()
+    st.stop()
 
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
@@ -277,7 +361,7 @@ with st.sidebar:
     st.markdown(
         f"""
         <div class="side-logo">
-          <div class="mark">{icon('shield', 20, 2)}</div>
+          <div class="mark">{logo(22, 2)}</div>
           <div>
             <div class="side-name">GlassBox IDS</div>
             <div class="side-tag">Explainable IDS</div>
@@ -287,21 +371,12 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
 
-    st.markdown("<div style='height:20px'></div>", unsafe_allow_html=True)
+    st.markdown("<div style='height:18px'></div>", unsafe_allow_html=True)
 
-    theme_choice = st.radio(
-        "Appearance",
-        options=["Dark", "Light"],
-        index=0 if st.session_state.theme == "dark" else 1,
-        label_visibility="collapsed",
-        horizontal=True,
-    )
-    new_theme = "dark" if theme_choice == "Dark" else "light"
-    if new_theme != st.session_state.theme:
-        st.session_state.theme = new_theme
-        st.rerun()
+    # Single-click light/dark switch
+    theme_toggle()
 
-    st.markdown("<div class='hr' style='margin:18px 0'></div>", unsafe_allow_html=True)
+    st.markdown("<div class='hr' style='margin:16px 0'></div>", unsafe_allow_html=True)
 
     # Load everything up front so the sidebar can show live status
     load_error = None
