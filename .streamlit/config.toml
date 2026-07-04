@@ -1,0 +1,15 @@
+# Base Streamlit theme. The app injects its own richer CSS on top of this,
+# but these values set sensible defaults so the very first paint looks right.
+[theme]
+base = "dark"
+primaryColor = "#2dd4bf"
+backgroundColor = "#0a0e14"
+secondaryBackgroundColor = "#121822"
+textColor = "#e6edf3"
+font = "sans serif"
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false

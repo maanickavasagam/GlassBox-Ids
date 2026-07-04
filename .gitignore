@@ -1,0 +1,26 @@
+# ── Python ────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# ── Streamlit ─────────────────────────────────────────────
+.streamlit/secrets.toml
+
+# ── OS / editor ───────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# ── Heavy, regenerable training artifacts ─────────────────
+# These are rebuilt by download_data.py / preprocess.py / train.py.
+# The dashboard does NOT need them — it runs from best_model.pkl + the
+# test-set files, which ARE committed.
+data/KDDTrain+.txt
+data/X_train.pkl
+data/y_train.pkl
+models/model_rf.pkl
+models/model_xgb.pkl
