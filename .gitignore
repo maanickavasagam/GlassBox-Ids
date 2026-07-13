@@ -24,3 +24,4 @@ data/X_train.pkl
 data/y_train.pkl
 models/model_rf.pkl
 models/model_xgb.pkl
+models/model_xgb_smote.pkl

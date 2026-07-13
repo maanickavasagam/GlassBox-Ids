@@ -13,8 +13,8 @@ animated Streamlit dashboard.
 
 ## ✨ Highlights
 
-- **Two-model bake-off** — Random Forest *and* XGBoost are trained; the higher
-  macro-F1 model is automatically selected and deployed.
+- **Model bake-off** — Random Forest, XGBoost, and an XGBoost + SMOTE variant are
+  trained; the higher macro-F1 model is automatically selected and deployed.
 - **SHAP explainability** — global feature importance + per-prediction attributions
   translated into a plain-English sentence any analyst can read.
 - **Honest evaluation** — per-class precision / recall / F1 (not just a flattering
@@ -45,6 +45,7 @@ glassbox_ids/
 │   ├── preprocess.py         # cleans, encodes, scales → .pkl arrays
 │   ├── train.py              # trains Random Forest + XGBoost
 │   ├── evaluate.py           # per-class metrics, confusion matrices, picks winner
+│   ├── train_smote.py        # SMOTE experiment to lift rare-class recall
 │   └── explain.py            # SHAP global summary + per-sample waterfalls
 ├── app.py                    # the Streamlit dashboard
 ├── theme.py                  # dashboard styling (dark/light themes + CSS)
@@ -75,6 +76,27 @@ python src/explain.py         # SHAP summary + waterfall plots
 streamlit run app.py
 ```
 Then open **http://localhost:8501** in your browser.
+
+---
+
+## ☁️ Deploy a live link (Streamlit Community Cloud)
+
+The repo is deploy-ready — the trained model and test files are committed, so the
+hosted app runs without downloading or retraining anything.
+
+1. Push this project to a public GitHub repo (already done).
+2. Go to **[share.streamlit.io](https://share.streamlit.io)** and sign in with GitHub.
+3. Click **New app** and select:
+   - **Repository:** your `GlassBox-Ids` repo
+   - **Branch:** `main`
+   - **Main file path:** `app.py`
+   - **Python version:** `3.13` (also pinned in `.python-version`)
+4. Click **Deploy**. First build takes a few minutes while it installs the
+   pinned dependencies.
+5. You'll get a public URL like `https://glassbox-ids.streamlit.app`.
+
+> The dependency versions in `requirements.txt` are pinned to match the versions
+> the models were trained with, so the pickled artifacts load cleanly in the cloud.
 
 ---
 
@@ -109,22 +131,33 @@ A **dark / light** toggle in the sidebar restyles the entire UI — charts inclu
 
 ## 📊 Results
 
-The deployed model (**XGBoost**, macro F1 ≈ **0.54**) is strong on the common classes
-and, as expected in intrusion detection, weaker on the rare ones:
+Three models were compared. The deployed model is **XGBoost + SMOTE**
+(macro F1 ≈ **0.58**), chosen automatically for the best macro F1:
+
+| Model | Macro F1 | Accuracy |
+|-------|----------|----------|
+| Random Forest (balanced) | 0.482 | 0.747 |
+| XGBoost | 0.542 | 0.761 |
+| **XGBoost + SMOTE** ✅ | **0.583** | **0.773** |
+
+Per-class breakdown of the deployed model:
 
 | Class  | Precision | Recall | F1     | Note |
 |--------|-----------|--------|--------|------|
-| DoS    | 0.96      | 0.80   | 0.87   | flooding attacks |
-| Normal | 0.66      | 0.97   | 0.79   | legitimate traffic |
-| Probe  | 0.86      | 0.72   | 0.78   | scanning / recon |
-| R2L    | 0.81      | 0.01   | 0.02   | remote-to-local (rare) |
-| U2R    | 0.77      | 0.15   | 0.25   | privilege escalation (rarest) |
+| DoS    | 0.96      | 0.81   | 0.88   | flooding attacks |
+| Normal | 0.67      | 0.97   | 0.79   | legitimate traffic |
+| Probe  | 0.85      | 0.70   | 0.77   | scanning / recon |
+| R2L    | 0.98      | 0.09   | 0.16   | remote-to-local (rare) |
+| U2R    | 0.61      | 0.21   | 0.31   | privilege escalation (rarest) |
 
-> **Why report per-class F1?** Overall accuracy (~76%) hides the fact that R2L and
-> U2R are barely detected. Those classes make up **under 1%** of the training data —
-> class imbalance in IDS is a known, active research challenge, not something fixable
-> by tuning alone. The rare attacks (like U2R) are often the *most dangerous*, which
-> is exactly why we surface the failure instead of averaging it away.
+> **The rare-class problem.** R2L and U2R make up **under 1%** of the training data,
+> so a plain classifier barely detects them (R2L recall was ~0.002). Applying **SMOTE**
+> — synthetic oversampling of those two classes — lifted R2L F1 from 0.004 → **0.158**
+> and U2R F1 from 0.25 → **0.31**, raising macro F1 from 0.54 → **0.58**. Class
+> imbalance in IDS is an active research challenge; SMOTE helps but doesn't fully solve
+> it. We report **per-class F1** precisely so these gains (and remaining gaps) stay
+> visible instead of being hidden by a flattering ~77% accuracy. Reproduce with
+> `python src/train_smote.py`.
 
 ---
 

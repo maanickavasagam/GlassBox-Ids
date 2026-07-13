@@ -143,13 +143,27 @@ def get_css(theme_name):
         letter-spacing: -0.006em;
     }
     .stApp { background: var(--bg); }
-    /* One faint, static top glow — no infinite gradient churn */
+    /* Faint top glow that breathes slowly — sits behind everything */
     .stApp::before {
         content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
         background:
-            radial-gradient(680px 320px at 50% -160px,
-                color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%);
+            radial-gradient(720px 340px at 50% -170px,
+                color-mix(in srgb, var(--accent) 11%, transparent), transparent 70%);
+        animation: breathe 9s ease-in-out infinite;
     }
+    /* Subtle grid that slowly drifts up — texture without noise */
+    .stApp::after {
+        content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+        background-image:
+            linear-gradient(var(--grid) 1px, transparent 1px),
+            linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+        background-size: 46px 46px;
+        -webkit-mask-image: radial-gradient(680px 420px at 50% -40px, #000 0%, transparent 72%);
+        mask-image: radial-gradient(680px 420px at 50% -40px, #000 0%, transparent 72%);
+        opacity: .5; animation: gridDrift 22s linear infinite;
+    }
+    @keyframes breathe { 0%,100% { opacity: .8; } 50% { opacity: 1; } }
+    @keyframes gridDrift { to { background-position: 0 -46px, 0 0; } }
     .block-container { padding-top: 2.4rem; padding-bottom: 4rem; max-width: 1120px; position: relative; z-index: 1; }
 
     #MainMenu, header[data-testid="stHeader"], footer { visibility: hidden; }

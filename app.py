@@ -120,6 +120,42 @@ def load_raw_test():
     return raw.drop(columns=["difficulty"])
 
 
+@st.cache_resource(show_spinner=False)
+def load_transformers():
+    """
+    Loads the fitted StandardScaler and the categorical LabelEncoders so the
+    custom-input mode can turn a hand-edited raw connection into the exact
+    scaled vector the model expects. Falls back to the models/ copies.
+    """
+    def _first_existing(name):
+        for folder in (MODELS_DIR, DATA_DIR):
+            path = os.path.join(folder, name)
+            if os.path.exists(path):
+                return joblib.load(path)
+        raise FileNotFoundError(name)
+
+    scaler         = _first_existing("scaler.pkl")
+    label_encoders = _first_existing("label_encoders.pkl")
+    return scaler, label_encoders
+
+
+def encode_and_scale(raw_values, label_encoders, scaler):
+    """
+    Converts a full dict of 41 raw feature values into one scaled row.
+    Categorical columns are label-encoded with the fitted encoders (unseen
+    categories fall back to the first known class); everything is then scaled
+    with the fitted StandardScaler — identical to the training pipeline.
+    """
+    frame = pd.DataFrame([raw_values])[FEATURE_NAMES].copy()
+    for col in ("protocol_type", "service", "flag"):
+        encoder = label_encoders[col]
+        known = set(encoder.classes_)
+        frame[col] = frame[col].apply(lambda v: v if v in known else encoder.classes_[0])
+        frame[col] = encoder.transform(frame[col])
+    scaled = scaler.transform(frame.values.astype(float))
+    return scaled[0]
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  Prediction + explanation helpers
 # ══════════════════════════════════════════════════════════════════════════════
@@ -207,6 +243,88 @@ def shap_waterfall_fig(shap_values, x_row_scaled, raw_row, pred_class, theme, to
     ax.set_yticklabels(labels, fontsize=9, color=pal["muted"])
     ax.axvline(0, color=pal["border"], linewidth=1)
     ax.set_xlabel("SHAP contribution", fontsize=9, color=pal["faint"])
+
+    for spine in ["top", "right", "left"]:
+        ax.spines[spine].set_visible(False)
+    ax.spines["bottom"].set_color(pal["grid"])
+    ax.tick_params(colors=pal["faint"], length=0)
+    ax.grid(axis="x", color=pal["grid"], linewidth=0.6, alpha=0.5, zorder=0)
+    fig.tight_layout()
+    return fig
+
+
+def confusion_matrix_fig(cm, class_labels, theme):
+    """
+    Renders a confusion matrix as a themed heatmap that follows the active
+    dark/light palette (transparent background, palette-coloured text). Cells
+    are annotated with counts; the diagonal (correct calls) uses the accent.
+    """
+    pal = get_palette(theme)
+
+    fig, ax = plt.subplots(figsize=(6.4, 5.4), dpi=130)
+    fig.patch.set_alpha(0)
+    ax.set_facecolor("none")
+
+    # Row-normalise for the colour intensity so rare classes stay visible,
+    # but annotate with the raw counts.
+    row_sums = cm.sum(axis=1, keepdims=True)
+    norm = np.divide(cm, row_sums, out=np.zeros_like(cm, dtype=float), where=row_sums != 0)
+
+    # Build a simple accent-tinted colormap from transparent → accent
+    from matplotlib.colors import LinearSegmentedColormap
+    accent = pal["accent"]
+    cmap = LinearSegmentedColormap.from_list("acc", [(0, "#00000000"), (1, accent)])
+
+    ax.imshow(norm, cmap=cmap, vmin=0, vmax=1, aspect="auto")
+
+    n = len(class_labels)
+    ax.set_xticks(range(n)); ax.set_yticks(range(n))
+    ax.set_xticklabels(class_labels, color=pal["muted"], fontsize=10)
+    ax.set_yticklabels(class_labels, color=pal["muted"], fontsize=10)
+    ax.set_xlabel("Predicted", color=pal["faint"], fontsize=10)
+    ax.set_ylabel("Actual", color=pal["faint"], fontsize=10)
+
+    # Annotate every cell with its count; pick readable text colour per cell
+    for i in range(n):
+        for j in range(n):
+            val = int(cm[i, j])
+            strong = norm[i, j] > 0.55
+            color = "#ffffff" if strong else pal["muted"]
+            weight = "bold" if i == j else "normal"
+            ax.text(j, i, f"{val:,}", ha="center", va="center",
+                    color=color, fontsize=9, fontweight=weight)
+
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    ax.tick_params(length=0)
+    ax.set_xticks(np.arange(-.5, n, 1), minor=True)
+    ax.set_yticks(np.arange(-.5, n, 1), minor=True)
+    ax.grid(which="minor", color=pal["grid"], linewidth=1)
+    fig.tight_layout()
+    return fig
+
+
+def shap_summary_fig(mean_abs_shap, theme, top_n=15):
+    """
+    Renders a themed global feature-importance bar chart (mean |SHAP| across
+    the sampled test set), top_n features. Replaces the static white-background
+    beeswarm PNG so it matches whichever theme is active.
+    """
+    pal = get_palette(theme)
+
+    order = np.argsort(mean_abs_shap)[::-1][:top_n][::-1]
+    values = mean_abs_shap[order]
+    labels = [FEATURE_NAMES[i] for i in order]
+
+    fig, ax = plt.subplots(figsize=(6.4, 5.6), dpi=130)
+    fig.patch.set_alpha(0)
+    ax.set_facecolor("none")
+
+    y_pos = np.arange(len(values))
+    ax.barh(y_pos, values, color=pal["accent"], height=0.66, zorder=3)
+    ax.set_yticks(y_pos)
+    ax.set_yticklabels(labels, fontsize=9, color=pal["muted"])
+    ax.set_xlabel("mean |SHAP value|", fontsize=9, color=pal["faint"])
 
     for spine in ["top", "right", "left"]:
         ax.spines[spine].set_visible(False)
@@ -385,6 +503,7 @@ with st.sidebar:
         X_test, y_test = load_test_data()
         raw_test = load_raw_test()
         explainer = build_explainer(model)
+        scaler, label_encoders = load_transformers()
     except Exception as err:
         load_error = str(err)
 
@@ -447,34 +566,93 @@ tab_detect, tab_perf, tab_how, tab_guide = st.tabs([
 #  TAB 1 — LIVE DETECTION
 # ──────────────────────────────────────────────────────────────────────────────
 with tab_detect:
-    pick_col, btn_col = st.columns([3, 1])
-    with pick_col:
-        class_choice = st.selectbox(
-            "Choose a connection to inspect",
-            options=["Normal", "DoS", "Probe", "R2L", "U2R", "By index"],
-            index=1,
-            help="Pick a class and we'll load a real test connection of that type.",
-        )
-    with btn_col:
-        st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
-        shuffle = st.button("Random sample", use_container_width=True)
-
     valid_mask = y_test != "Unknown"
-    if class_choice == "By index":
-        row_index = st.slider("Test record index", 0, len(X_test) - 1, 0)
-    else:
-        candidates = np.where((y_test == class_choice) & valid_mask)[0]
-        if len(candidates) == 0:
-            st.warning(f"No '{class_choice}' samples in the test set.")
-            st.stop()
-        if shuffle or f"idx_{class_choice}" not in st.session_state:
-            st.session_state[f"idx_{class_choice}"] = int(np.random.choice(candidates))
-        row_index = st.session_state[f"idx_{class_choice}"]
 
-    # ── Run the model ─────────────────────────────────────────────────────────
-    x_row    = X_test[row_index]
-    raw_row  = raw_test.iloc[row_index]
-    true_lbl = y_test[row_index]
+    # Source of the connection to analyse: a real test record, or a hand-built one
+    mode = st.radio(
+        "Input source", options=["Test sample", "Custom connection"],
+        horizontal=True, label_visibility="collapsed",
+    )
+
+    # ── Mode A: pick a real record from the test set ──────────────────────────
+    if mode == "Test sample":
+        pick_col, btn_col = st.columns([3, 1])
+        with pick_col:
+            class_choice = st.selectbox(
+                "Choose a connection to inspect",
+                options=["Normal", "DoS", "Probe", "R2L", "U2R", "By index"],
+                index=1,
+                help="Pick a class and we'll load a real test connection of that type.",
+            )
+        with btn_col:
+            st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+            shuffle = st.button("Random sample", use_container_width=True)
+
+        if class_choice == "By index":
+            row_index = st.slider("Test record index", 0, len(X_test) - 1, 0)
+        else:
+            candidates = np.where((y_test == class_choice) & valid_mask)[0]
+            if len(candidates) == 0:
+                st.warning(f"No '{class_choice}' samples in the test set.")
+                st.stop()
+            if shuffle or f"idx_{class_choice}" not in st.session_state:
+                st.session_state[f"idx_{class_choice}"] = int(np.random.choice(candidates))
+            row_index = st.session_state[f"idx_{class_choice}"]
+
+        x_row    = X_test[row_index]
+        raw_row  = raw_test.iloc[row_index]
+        true_lbl = y_test[row_index]
+
+    # ── Mode B: build a connection by hand ────────────────────────────────────
+    else:
+        st.markdown(
+            "<div style='font-size:13px;color:var(--muted);margin:2px 0 14px;'>"
+            "Start from a template and edit the key fields — the rest are held at "
+            "typical values. We encode &amp; scale it exactly like the training data, "
+            "then classify it live.</div>",
+            unsafe_allow_html=True,
+        )
+
+        # Template: the first Normal record, so untouched fields stay realistic
+        base_idx = int(np.where((y_test == "Normal") & valid_mask)[0][0])
+        base = raw_test.iloc[base_idx].to_dict()
+
+        # Curated, interpretable subset the user can edit
+        c1, c2, c3 = st.columns(3)
+        edited = dict(base)  # start from template, override below
+        with c1:
+            edited["protocol_type"] = st.selectbox(
+                "protocol_type", list(label_encoders["protocol_type"].classes_),
+                index=list(label_encoders["protocol_type"].classes_).index(base["protocol_type"])
+                if base["protocol_type"] in label_encoders["protocol_type"].classes_ else 0)
+            edited["src_bytes"] = st.number_input("src_bytes", min_value=0, value=int(base["src_bytes"]), step=10)
+            edited["count"] = st.number_input("count", min_value=0, max_value=511, value=int(base["count"]))
+            edited["logged_in"] = st.selectbox("logged_in", [0, 1], index=int(base["logged_in"]))
+        with c2:
+            svc_opts = list(label_encoders["service"].classes_)
+            edited["service"] = st.selectbox(
+                "service", svc_opts,
+                index=svc_opts.index(base["service"]) if base["service"] in svc_opts else 0)
+            edited["dst_bytes"] = st.number_input("dst_bytes", min_value=0, value=int(base["dst_bytes"]), step=10)
+            edited["srv_count"] = st.number_input("srv_count", min_value=0, max_value=511, value=int(base["srv_count"]))
+            edited["duration"] = st.number_input("duration", min_value=0, value=int(base["duration"]))
+        with c3:
+            flag_opts = list(label_encoders["flag"].classes_)
+            edited["flag"] = st.selectbox(
+                "flag", flag_opts,
+                index=flag_opts.index(base["flag"]) if base["flag"] in flag_opts else 0)
+            edited["same_srv_rate"] = st.slider("same_srv_rate", 0.0, 1.0, float(base["same_srv_rate"]))
+            edited["dst_host_srv_count"] = st.number_input(
+                "dst_host_srv_count", min_value=0, max_value=255, value=int(base["dst_host_srv_count"]))
+            edited["dst_host_same_srv_rate"] = st.slider(
+                "dst_host_same_srv_rate", 0.0, 1.0, float(base["dst_host_same_srv_rate"]))
+
+        # Encode + scale the constructed connection, exactly like training
+        x_row    = encode_and_scale(edited, label_encoders, scaler)
+        raw_row  = pd.Series(edited)
+        true_lbl = None  # no ground truth for a hand-built connection
+
+    # ── Run the model (shared by both modes) ──────────────────────────────────
     pred_class, conf = predict_row(model, class_encoder, x_row)
     top_conf = conf[pred_class]
 
@@ -483,7 +661,10 @@ with tab_detect:
 
     with left:
         vc = CLASS_COLORS.get(pred_class, "#71717a")
-        if pred_class == true_lbl:
+        if true_lbl is None:
+            truth = (f"{icon('sliders', 15, 2)}"
+                     f"<span>Hand-built connection · no ground truth</span>")
+        elif pred_class == true_lbl:
             truth = (f"{icon('shield_check', 15, 2)}"
                      f"<span style='color:var(--c-normal)'>Matches ground truth</span>")
         else:
@@ -598,17 +779,24 @@ with tab_perf:
     )
     st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
 
+    from sklearn.metrics import confusion_matrix as sk_confusion_matrix
+
+    PERF_CLASSES = ["Normal", "DoS", "Probe", "R2L", "U2R"]
+
     @st.cache_data(show_spinner=False)
     def full_report():
-        """Runs the model on the full test set and returns a metrics DataFrame."""
+        """
+        Runs the model on the full test set once and returns both the per-class
+        metrics DataFrame and the confusion matrix (cached so it computes once).
+        """
         preds_int = model.predict(X_test)
         preds = class_encoder.inverse_transform(preds_int.astype(int))
         mask  = y_test != "Unknown"
-        report = classification_report(
-            y_test[mask], preds[mask], output_dict=True, zero_division=0
-        )
+        y_true, y_pred = y_test[mask], preds[mask]
+
+        report = classification_report(y_true, y_pred, output_dict=True, zero_division=0)
         rows = []
-        for cls in ["Normal", "DoS", "Probe", "R2L", "U2R"]:
+        for cls in PERF_CLASSES:
             if cls in report:
                 r = report[cls]
                 rows.append({
@@ -618,10 +806,23 @@ with tab_perf:
                     "F1": round(r["f1-score"], 3),
                     "Support": int(r["support"]),
                 })
-        return pd.DataFrame(rows)
+        cm = sk_confusion_matrix(y_true, y_pred, labels=PERF_CLASSES)
+        return pd.DataFrame(rows), cm
+
+    @st.cache_data(show_spinner=False)
+    def global_shap_importance():
+        """Mean |SHAP| per feature over a 400-row test subset (cached once)."""
+        rng = np.random.default_rng(0)
+        idx = rng.choice(len(X_test), size=min(400, len(X_test)), replace=False)
+        sv = explainer(X_test[idx]).values          # (n, 41, n_classes) or (n, 41)
+        if sv.ndim == 3:
+            return np.abs(sv).mean(axis=(0, 2))       # average over samples + classes
+        return np.abs(sv).mean(axis=0)
+
+    report_df, conf_mat = full_report()
 
     st.dataframe(
-        full_report(), use_container_width=True, hide_index=True,
+        report_df, use_container_width=True, hide_index=True,
         column_config={
             "Precision": st.column_config.ProgressColumn("Precision", min_value=0, max_value=1, format="%.3f"),
             "Recall": st.column_config.ProgressColumn("Recall", min_value=0, max_value=1, format="%.3f"),
@@ -636,21 +837,18 @@ with tab_perf:
         st.markdown(section_head("Confusion matrix", "Where predictions land"),
                     unsafe_allow_html=True)
         st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
-        cm_file = "confusion_matrix_xgb.png" if meta["name"] == "XGBoost" else "confusion_matrix_rf.png"
-        cm_path = os.path.join(MODELS_DIR, cm_file)
-        if os.path.exists(cm_path):
-            st.image(cm_path, use_container_width=True)
-        else:
-            st.info("Run evaluate.py to generate the confusion matrix.")
+        # Rendered live so it follows the active dark/light theme
+        cm_fig = confusion_matrix_fig(conf_mat, PERF_CLASSES, st.session_state.theme)
+        st.pyplot(cm_fig, use_container_width=True)
+        plt.close(cm_fig)
     with shap_col:
         st.markdown(section_head("Global explainability", "Top 15 features overall"),
                     unsafe_allow_html=True)
         st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
-        shap_path = os.path.join(MODELS_DIR, "shap_summary.png")
-        if os.path.exists(shap_path):
-            st.image(shap_path, use_container_width=True)
-        else:
-            st.info("Run explain.py to generate the SHAP summary.")
+        mean_abs = global_shap_importance()
+        shap_fig = shap_summary_fig(mean_abs, st.session_state.theme, top_n=15)
+        st.pyplot(shap_fig, use_container_width=True)
+        plt.close(shap_fig)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
